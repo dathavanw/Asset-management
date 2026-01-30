@@ -1,0 +1,23 @@
+@using AssetManagement_FrontEnd.Services.Report
+@inject IReportService ReportService
+
+@if (_name == null)
+{
+	<MudProgressCircular Color="Color.Default" Size="Size.Small" Indeterminate="true" />
+}
+else
+{
+	<span>@_name</span>
+}
+
+@code {
+	[Parameter] public int Id { get; set; }
+	private string _name;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		// Gọi API lấy thông tin theo ID
+		var dept = await ReportService.GetDepartmentByIdAsync(Id);
+		_name = dept?.departmentName ?? "N/A";
+	}
+}

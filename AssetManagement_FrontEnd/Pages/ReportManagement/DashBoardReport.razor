@@ -1,0 +1,507 @@
+@page "/managerReport"
+@using AssetManagement_FrontEnd.Models
+@using AssetManagement_FrontEnd.Services.Report
+@inject IReportService ReportService
+@inject IDialogService DialogService
+
+<style>
+	:root {
+		--bg-main: #f0f2f5;
+		--card-shadow: 0 10px 25px rgba(0,0,0,0.03);
+		--accent-color: #594ae2;
+	}
+
+	.dashboard-container {
+		background-color: var(--bg-main);
+		min-height: 100vh;
+		font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+	}
+
+	/* Đảm bảo Popup lịch hiển thị đúng lớp */
+	.mud-popover-provider {
+		position: absolute;
+		z-index: 9999;
+	}
+
+	.stat-box {
+		position: relative;
+		overflow: hidden;
+		color: white;
+		border-radius: 12px;
+		padding: 24px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: 110px;
+		transition: transform 0.3s ease, box-shadow 0.3s ease;
+	}
+
+		.stat-box:hover {
+			transform: translateY(-5px);
+			box-shadow: 0 15px 30px rgba(0,0,0,0.15);
+		}
+
+	.stat-icon {
+		position: absolute;
+		right: -15px;
+		bottom: -15px;
+		font-size: 5rem !important;
+		opacity: 0.2;
+	}
+
+	.report-card {
+		background: white;
+		border-radius: 16px;
+		box-shadow: var(--card-shadow);
+		padding: 24px;
+		height: 100%;
+		border: 1px solid rgba(0,0,0,0.03);
+	}
+
+	.card-title {
+		font-weight: 800;
+		color: #1a202c;
+		font-size: 0.85rem;
+		margin-bottom: 24px;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.bg-gradient-purple {
+		background: linear-gradient(135deg, #6e45e2 0%, #88d3ce 100%);
+	}
+
+	.bg-gradient-cyan {
+		background: linear-gradient(135deg, #24c6dc 0%, #514a9d 100%);
+	}
+
+	.bg-gradient-teal {
+		background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+	}
+
+	.bg-gradient-coral {
+		background: linear-gradient(135deg, #ff4b2b 0%, #ff416c 100%);
+	}
+</style>
+
+<div class="dashboard-container pa-8">
+	@* --- HEADER & FILTER SECTION --- *@
+	<div class="d-flex justify-space-between align-end mb-8">
+		<div>
+			<MudText Typo="Typo.h4" Class="fw-bold mb-1" Style="color: #2d3748;">Hệ thống Báo cáo Tài sản</MudText>
+			<MudText Typo="Typo.body2" Class="text-muted">Phân tích chuyên sâu về giá trị và tình trạng tài sản</MudText>
+		</div>
+
+		<div class="filter-section d-flex align-end gap-4 pa-4 bg-white rounded-xl shadow-sm border">
+			<div style="width: 180px;">
+				<MudText Typo="Typo.caption" Class="fw-bold mb-1 d-block" Style="color: var(--accent-color)">TỪ NGÀY</MudText>
+				<MudDatePicker @bind-Date="_startDate"
+							   Placeholder="Chọn ngày"
+							   Variant="Variant.Outlined"
+							   Margin="Margin.Dense"
+							   DateFormat="dd/MM/yyyy"
+							   Color="Color.Primary"
+							   AutoClose="true" />
+			</div>
+
+			<div style="width: 180px;">
+				<MudText Typo="Typo.caption" Class="fw-bold mb-1 d-block" Style="color: var(--accent-color)">ĐẾN NGÀY</MudText>
+				<MudDatePicker @bind-Date="_endDate"
+							   Placeholder="Chọn ngày"
+							   Variant="Variant.Outlined"
+							   Margin="Margin.Dense"
+							   DateFormat="dd/MM/yyyy"
+							   Color="Color.Primary"
+							   AutoClose="true" />
+			</div>
+
+			<MudButton Variant="Variant.Filled"
+					   Color="Color.Primary"
+					   OnClick="HandleFilterClick"
+					   Disabled="_isLoading"
+					   StartIcon="@Icons.Material.Filled.Search"
+					   Class="rounded-lg px-6"
+					   Style="height: 40px; margin-bottom: 2px;">
+				@( _isLoading ? "ĐANG TẢI..." : "LỌC DỮ LIỆU" )
+			</MudButton>
+		</div>
+	</div>
+
+	@* --- TOP STATS --- *@
+	<MudGrid Class="mb-8">
+		@renderTopStat("LOẠI TÀI SẢN", categoryData.Count, "bg-gradient-purple", Icons.Material.Filled.Category)
+		@renderTopStat("TỔNG TÀI SẢN", statusData.Sum(x => x.Quantity), "bg-gradient-cyan", Icons.Material.Filled.Inventory2)
+		@renderTopStat("PHÒNG BAN", departmentData.Count, "bg-gradient-teal", Icons.Material.Filled.Business)
+		@renderTopStat("TÀI SẢN MỚI", _fluctuationData.NewAssetsCount, "bg-gradient-coral", Icons.Material.Filled.FiberNew)
+	</MudGrid>
+
+	<MudGrid>
+		@* --- BIỂU ĐỒ (Bên trái) --- *@
+		<MudItem xs="12" lg="8">
+			<div class="report-card">
+				<div class="d-flex justify-space-between align-center mb-6">
+					<MudText Typo="Typo.h6" Class="fw-bold">GIÁ TRỊ TÀI SẢN THEO PHÒNG BAN</MudText>
+
+					@* Hiển thị tổng giá trị *@
+					<div class="text-end">
+						<MudText Typo="Typo.caption" Class="text-muted d-block">TỔNG GIÁ TRỊ TẤT CẢ PHÒNG BAN</MudText>
+						<div class="d-flex align-center justify-end">
+							<MudText Typo="Typo.h5" Color="Color.Primary" Class="fw-bold">
+								@departmentData.Sum(x => x.TotalValue).ToString("N0")
+							</MudText>
+							<MudText Typo="Typo.body1" Color="Color.Primary" Class="ml-1">đ</MudText>
+						</div>
+					</div>
+				</div>
+
+				@* @if (!_isLoading)
+				{
+					<MudChart ChartType="ChartType.Bar"
+							  ChartSeries="@departmentSeries"
+							  XAxisLabels="@departmentData.Select(x => x.GroupName).ToArray()"
+							  Width="100%" Height="350px"
+							  ChartOptions="_chartOptions" />
+				} *@
+				@if (!_isLoading)
+				{
+					<MudChart ChartType="ChartType.StackedBar"
+							  ChartSeries="@departmentSeries"
+							  Height="@ChartHeight"
+							  XAxisLabels="@_deptLabels"
+							  Width="100%"
+							
+							  ChartOptions="_chartOptions" />
+				}
+				else
+				{
+					<div class="d-flex flex-column align-center justify-center" style="height:350px">
+						<MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+						<MudText Class="mt-4" Typo="Typo.caption">Đang cập nhật biểu đồ...</MudText>
+					</div>
+				}
+			</div>
+		</MudItem>
+
+		@* --- CHI TIẾT (Bên phải) --- *@
+		<MudItem xs="12" lg="4">
+			<div class="report-card d-flex flex-column gap-6">
+				<div>
+					<div class="card-title text-muted">
+						<MudIcon Icon="@Icons.Material.Filled.PieChart" Size="Size.Small" /> TÌNH TRẠNG SỬ DỤNG
+					</div>
+					<div class="d-flex flex-wrap justify-space-around py-4 gap-4">
+						@* Tham số cuối cùng là StatusCode để gửi lên API *@
+						@renderCircularProgress("Sẵn dùng", calculateStatusPercent("SanSang"), Color.Success, 1)
+						@renderCircularProgress("Đang dùng", calculateStatusPercent("DangSuDung"), Color.Info, 2)
+						@renderCircularProgress("Lỗi/Hỏng", calculateStatusPercent("HongHoc"), Color.Error, 3)
+						@renderCircularProgress("Mất", calculateStatusPercent("Mat"), Color.Warning, 0)
+						@renderCircularProgress("Thanh Lý", calculateStatusPercent("ThanhLy"), Color.Dark, 4)
+
+						@{
+							var otherPercent = calculateStatusPercent("Khac");
+							if (otherPercent > 0)
+							{
+								@renderCircularProgress("Không xác định", otherPercent, Color.Default,5)
+							}
+						}
+					</div>
+				</div>
+				<MudDivider />
+
+				@* --- TOP PHÒNG BAN THEO GIÁ TRỊ --- *@
+				<div>
+					<div class="card-title text-muted">
+						<MudIcon Icon="@Icons.Material.Filled.Stars" Size="Size.Small" />
+						TOP PHÒNG BAN GIÁ TRỊ CAO
+					</div>
+
+					<div class="custom-list mt-2" style="min-height: 200px;">
+						@if (departmentData != null && departmentData.Any())
+						{
+							var totalGlobalValue = departmentData.Sum(x => (double)x.TotalValue);
+							@foreach (var dept in departmentData.OrderByDescending(x => x.TotalValue).Take(5))
+							{
+								var percent = totalGlobalValue > 0 ? ((double)dept.TotalValue / totalGlobalValue * 100) : 0;
+								<div class="mb-4">
+									<div class="d-flex justify-space-between mb-1">
+										<MudText Typo="Typo.body2" Class="fw-bold">@dept.GroupName</MudText>
+										<MudText Typo="Typo.body2" Class="fw-bold" Color="Color.Primary">
+											@dept.TotalValue.ToString("N0") đ
+										</MudText>
+									</div>
+									<MudProgressLinear Color="Color.Primary" Value="@percent" Size="Size.Small" Class="rounded-pill mb-1" />
+									<div class="d-flex justify-space-between">
+										<MudText Typo="Typo.caption" Class="text-muted">@dept.Quantity tài sản</MudText>
+									</div>
+								</div>
+							}
+						}
+						else
+						{
+							<div class="d-flex flex-column align-center justify-center py-8">
+								<MudIcon Icon="@Icons.Material.Filled.Inbox" Color="Color.Default" Size="Size.Large" />
+								<MudText Typo="Typo.caption" Class="text-muted">Không có dữ liệu phòng ban</MudText>
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		</MudItem>
+	</MudGrid>
+	<MudGrid Class="mt-6">
+		<MudItem xs="12">
+			<div class="report-card">
+				<div class="card-title">
+					<MudIcon Icon="@Icons.Material.Filled.History" Size="Size.Small" Color="Color.Primary" />
+					BIẾN ĐỘNG CỦA TÀI SẢN GẦN NHẤT
+				</div>
+
+				<MudTable Items="@_historyData.listAssetHistory" Elevation="0" Hover="true" Dense="true">
+					<HeaderContent>
+						<MudTh>Ngày giờ</MudTh>
+						<MudTh>Tài sản</MudTh>
+						<MudTh>Hành động</MudTh>
+						<MudTh>Người thực hiện</MudTh>
+						<MudTh>Mô tả</MudTh>
+					</HeaderContent>
+					<RowTemplate>
+						<MudTd>@context.ActionDate.ToString("dd/MM/yyyy HH:mm")</MudTd>
+						<MudTd><b>@context.AssetName</b></MudTd>
+						<MudTd>
+							<MudChip T="string" Color="@GetHistoryColor(context.ActionType)" Size="Size.Small" Variant="Variant.Filled">
+								@GetActionName(context.ActionType)
+							</MudChip>
+						</MudTd>
+						<MudTd>@context.CreatedByUser?.fullname</MudTd>
+						<MudTd>
+							<MudText Typo="Typo.body2" Class="text-muted" Style="max-width: 350px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+								@context.Descriptions
+							</MudText>
+						</MudTd>
+					</RowTemplate>
+				</MudTable>
+
+				<div class="d-flex justify-center mt-4">
+					<MudButton Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward" Href="/kiva-asset-history">
+						Xem tất cả @_historyData.totalCount lịch sử
+					</MudButton>
+				</div>
+			</div>
+		</MudItem>
+	</MudGrid>
+</div>
+
+@code {
+	private List<AnalyticsReport> categoryData = new();
+	private List<AnalyticsReport> departmentData = new();
+	private List<AnalyticsReport> statusData = new();
+	private List<ChartSeries> departmentSeries = new();
+	private FluctuationReport _fluctuationData = new();
+
+	private DateTime? _startDate = DateTime.Now.AddMonths(-1);
+	private DateTime? _endDate = DateTime.Now;
+	private bool _isLoading = false;
+	// Tính toán chiều cao dựa trên số lượng phần tử, tối thiểu là 400px
+	private string ChartHeight => $"{(departmentData.Count > 0 ? Math.Max(400, departmentData.Count * 50) : 400)}px";
+
+	// private ChartOptions _chartOptions = new ChartOptions
+	// {
+	// 	YAxisLines = true,
+	// 	XAxisLines = false,
+	// 	ShowLegend = false,
+	// 	YAxisFormat = "N0",
+	// 	InterpolationOption = InterpolationOption.NaturalSpline
+	// };
+	private ChartOptions _chartOptions = new ChartOptions
+	{
+		YAxisLines = true,   // Tạo các đường kẻ dọc để dóng hàng giá trị số
+		XAxisLines = false,  // Tắt đường kẻ ngang để tên phòng ban thoáng hơn
+		ShowLegend = false,
+		YAxisFormat = "N0",  // Định dạng số (ví dụ: 100,000) cho trục giá trị
+	};
+	protected override async Task OnInitializedAsync() => await LoadAllData();
+
+	private async Task LoadAllData()
+	{
+		_isLoading = true;
+		try
+		{
+			// Chạy song song tất cả các request để tối ưu thời gian
+			var catTask = ReportService.GetCategoryAnalyticsAsync();
+			var depTask = ReportService.GetDepartmentAnalyticsAsync();
+			var staTask = ReportService.GetStatusAnalyticsAsync();
+			var fluTask = ReportService.GetFluctuationReportAsync(_startDate, _endDate);
+			var historyTask = ReportService.GetRecentHistoryAsync();
+			await Task.WhenAll(catTask, depTask, staTask, fluTask, historyTask);
+
+			categoryData = await catTask ?? new();
+			departmentData = await depTask ?? new();
+			statusData = await staTask ?? new();
+			_fluctuationData = await fluTask ?? new();
+			_historyData = await historyTask;
+			UpdateChart();
+		}
+		catch (Exception ex)
+		{
+			throw new Exception("Không thể tải dữ liệu. Vui lòng thử lại sau ít phút!");
+		}
+		finally
+		{
+			_isLoading = false;
+			StateHasChanged();
+		}
+	}
+
+
+	private async Task OpenAssetList(string title, int code)
+	{
+		var parameters = new DialogParameters<AssetListDialog>
+		{
+			{ x => x.StatusTitle, title },
+			{ x => x.StatusCode, code }
+		};
+
+		var options = new DialogOptions
+		{
+			MaxWidth = MaxWidth.Medium,
+			FullWidth = true,
+			CloseButton = true,
+			BackdropClick = true 
+		};
+
+		// Hiển thị Dialog
+		await DialogService.ShowAsync<AssetListDialog>("Chi tiết tài sản", parameters, options);
+	}
+
+
+
+
+	// private void UpdateChart()
+	// {
+	// 	departmentSeries.Clear();
+	// 	if (departmentData.Any())
+	// 	{
+	// 		departmentSeries.Add(new ChartSeries
+	// 		{
+	// 			Name = "Giá trị (VNĐ)",
+	// 			Data = departmentData.Select(x => (double)x.TotalValue).ToArray()
+	// 		});
+	// 	}
+	// }
+	private string[] _deptLabels = Array.Empty<string>();
+
+	private void UpdateChart()
+	{
+		departmentSeries.Clear();
+		if (departmentData != null && departmentData.Any())
+		{
+			// Sắp xếp dữ liệu theo giá trị (Tăng dần để khi vẽ ngang, giá trị cao nhất nằm trên cùng)
+			var sortedData = departmentData.OrderBy(x => x.TotalValue).ToList();
+
+			// Gán nhãn cho trục dọc
+			_deptLabels = sortedData.Select(x => x.GroupName).ToArray();
+
+			departmentSeries.Add(new ChartSeries
+			{
+				Name = "Giá trị (VNĐ)",
+				Data = sortedData.Select(x => (double)x.TotalValue).ToArray()
+			});
+		}
+	}
+
+	private async Task HandleFilterClick()
+	{
+		await LoadAllData();
+	}
+
+	private RenderFragment renderTopStat(string label, int value, string cssClass, string icon) => __builder =>
+	{
+		<MudItem xs="12" sm="6" md="3">
+			<div class="stat-box @cssClass shadow-sm">
+				<div>
+					<MudText Typo="Typo.caption" Class="fw-bold d-block mb-1" Style="opacity: 0.8;">@label</MudText>
+					<MudText Typo="Typo.h4" Class="fw-bold">@value.ToString("N0")</MudText>
+				</div>
+				<MudIcon Icon="@icon" Class="stat-icon" />
+			</div>
+		</MudItem>
+	};
+
+	// private RenderFragment renderCircularProgress(string label, int percent, Color color) => __builder =>
+	// {
+	// 	<div class="text-center">
+	// 		<MudProgressCircular Color="color" Value="percent" Size="Size.Medium" Thickness="4">
+	// 			<MudText Typo="Typo.caption" Class="fw-bold">@percent%</MudText>
+	// 		</MudProgressCircular>
+	// 		<MudText Typo="Typo.caption" Class="d-block mt-3 fw-bold text-muted">@label</MudText>
+	// 	</div>
+	// };
+	private RenderFragment renderCircularProgress(string label, int percent, Color color, int statusCode) => __builder =>
+{
+    // Thêm sự kiện onclick và style pointer để người dùng biết có thể nhấn
+    <div class="text-center" 
+         @onclick="() => OpenAssetList(label, statusCode)" 
+         style="cursor: pointer; transition: transform 0.2s;"
+         onmouseover="this.style.transform='scale(1.05)'"
+         onmouseout="this.style.transform='scale(1)'">
+         
+        <MudProgressCircular Color="color" Value="percent" Size="Size.Medium" Thickness="4">
+            <MudText Typo="Typo.caption" Class="fw-bold">@percent%</MudText>
+        </MudProgressCircular>
+        <MudText Typo="Typo.caption" Class="d-block mt-2 fw-bold text-muted">@label</MudText>
+    </div>
+};
+
+	private AssetHistoryResponse _historyData = new() { listAssetHistory = new() };
+
+	private Color GetHistoryColor(string actionType) => actionType switch
+	{
+		"CREATE" => Color.Primary,           // Xanh dương - Tạo mới
+		"UPDATE" => Color.Info,              // Xanh nhạt - Cập nhật thông tin
+		"DELETE" => Color.Error,              // Đỏ - Xóa tài sản
+		"TRANSFER_DEPARTMENT" => Color.Secondary, // Tím/Hồng - Điều chuyển phòng ban
+		"HANDOVER" => Color.Success,          // Xanh lá - Bàn giao cho người dùng
+		"TRANSFER_REJECTED" => Color.Error,   // Đỏ - Từ chối điều chuyển
+		"RECALL" => Color.Warning,            // Vàng/Cam - Thu hồi tài sản
+		_ => Color.Default                    // Màu xám cho các trường hợp khác	
+	};
+
+	private string GetActionName(string actionType) => actionType switch
+	{
+		"CREATE" => "Tạo mới",
+		"UPDATE" => "Cập nhật",
+		"DELETE" => "Xóa",
+		"TRANSFER_DEPARTMENT" => "Điều chuyển",
+		"HANDOVER" => "Bàn giao",
+		"TRANSFER_REJECTED" => "Từ chối",
+		"RECALL" => "Thu hồi",
+		_ => actionType // Nếu không khớp thì hiện mã gốc
+	};
+
+	private int calculateStatusPercent(string groupName)
+	{
+		if (statusData == null || !statusData.Any()) return 0;
+
+		var total = statusData.Sum(x => x.Quantity);
+		if (total == 0) return 0;
+
+		// Danh sách các trạng thái hệ thống đã định nghĩa rõ ràng
+		var definedStatuses = new[] { "SanSang", "DangSuDung", "HongHoc", "Mat", "ThanhLy" };
+
+		if (groupName == "Khac")
+		{
+
+			var otherCount = statusData
+				.Where(x => !definedStatuses.Any(s => string.Equals(s, x.GroupName, StringComparison.OrdinalIgnoreCase)))
+				.Sum(x => x.Quantity);
+			return (int)Math.Round((double)otherCount / total * 100);
+		}
+
+		// Lấy số lượng theo groupName cụ thể
+		var count = statusData.FirstOrDefault(x =>
+			string.Equals(x.GroupName, groupName, StringComparison.OrdinalIgnoreCase))?.Quantity ?? 0;
+
+		return (int)Math.Round((double)count / total * 100);
+	}
+}

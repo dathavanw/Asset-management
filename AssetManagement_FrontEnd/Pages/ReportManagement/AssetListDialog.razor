@@ -1,0 +1,76 @@
+@using AssetManagement_FrontEnd.Services.Report
+@inject IReportService ReportService
+<MudDialog>
+	<TitleContent>
+		<MudText Typo="Typo.h6">
+			<MudIcon Icon="@Icons.Material.Filled.List" Class="mr-2" />
+			Danh sách @StatusTitle (@_totalCount)
+		</MudText>
+	</TitleContent>
+	<DialogContent>
+		<MudTable T="Asset"
+				  ServerData="@(new Func<TableState, CancellationToken, Task<TableData<Asset>>>(ServerReload))"
+				  Hover="true"
+				  Dense="true"
+				  @ref="_table"
+				  FixedHeader="true"
+				  Height="450px"
+				  Elevation="0">
+			<HeaderContent>
+				<MudTh>Mã TS</MudTh>
+				<MudTh>Tên tài sản</MudTh>
+				<MudTh>Nguyên giá</MudTh>
+				<MudTh>Phòng ban</MudTh>
+				<MudTh>Trạng thái</MudTh>
+			</HeaderContent>
+			<RowTemplate>
+				<MudTd DataLabel="Mã TS">@context.assetCode</MudTd>
+				<MudTd DataLabel="Tên tài sản"><b>@context.assetName</b></MudTd>
+				<MudTd DataLabel="Nguyên giá">@context.originalValue.ToString("N0") đ</MudTd>
+				<MudTd>
+					<DepartmentNameLabel Id="@context.departmentId" />
+				</MudTd>
+				<MudTd DataLabel="Trạng thái">
+					<MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.status)" Variant="Variant.Text">
+						@context.status
+					</MudChip>
+				</MudTd>
+			</RowTemplate>
+			<PagerContent>
+				<MudTablePager InfoFormat="{first_item}-{last_item} của {all_items}" RowsPerPageString="Số dòng:" />
+			</PagerContent>
+		</MudTable>
+	</DialogContent>
+</MudDialog>
+
+@code {
+	[Parameter] public int StatusCode { get; set; }
+	[Parameter] public string StatusTitle { get; set; }
+
+	private MudTable<Asset> _table;
+	private int _totalCount;
+
+	private async Task<TableData<Asset>> ServerReload(TableState state, CancellationToken token)
+	{
+		try
+		{
+			var result = await ReportService.GetAssetsByStatusAsync(StatusCode, state.Page + 1, state.PageSize);
+			_totalCount = result.TotalCount;
+			return new TableData<Asset>() { TotalItems = result.TotalCount, Items = result.ListAsset };
+		}
+		catch (Exception)
+		{
+			return new TableData<Asset>() { TotalItems = 0, Items = new List<Asset>() };
+		}
+	}
+
+	private Color GetStatusColor(string status) => status switch
+	{
+		"Sẵn sàng" => Color.Success,
+		"Đang sử dụng" => Color.Info,
+		"Hỏng hóc" => Color.Error,
+		"Mất" => Color.Warning,
+		"Thanh Lý" => Color.Dark,
+		_ => Color.Default
+	};
+}
